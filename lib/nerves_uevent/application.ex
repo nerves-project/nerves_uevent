@@ -14,9 +14,12 @@ defmodule NervesUEvent.Application do
     uevent_supported? = NervesUEvent.UEvent.supported?()
     input_listener_supported? = uevent_supported? and NervesUEvent.InputListener.supported?(opts)
 
+    # If a real udevd is running, it already notifies libudev clients
+    uevent_opts = Keyword.put(opts, :forward_drm, input_listener_supported?)
+
     children =
       [{PropertyTable, name: NervesUEvent}]
-      |> maybe_add_child({NervesUEvent.UEvent, opts}, uevent_supported?)
+      |> maybe_add_child({NervesUEvent.UEvent, uevent_opts}, uevent_supported?)
       |> maybe_add_child({NervesUEvent.InputListener, opts}, input_listener_supported?)
 
     # :rest_for_one to handle the rare case where the PropertyTable
