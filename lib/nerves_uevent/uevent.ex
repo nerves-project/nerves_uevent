@@ -61,7 +61,9 @@ defmodule NervesUEvent.UEvent do
         :exit_status
       ])
 
-    {:ok, %{port: port, stats: initial_stats()}}
+    forward_drm? = Keyword.get(opts, :forward_drm, false)
+
+    {:ok, %{port: port, stats: initial_stats(), forward_drm?: forward_drm?}}
   end
 
   defp initial_stats() do
@@ -93,19 +95,17 @@ defmodule NervesUEvent.UEvent do
 
   @impl GenServer
   def handle_cast({:broadcast, props}, state) do
-    body =
-      props
-      |> Enum.flat_map(fn {k, v} -> [k, ?=, v, 0] end)
-      |> IO.iodata_to_binary()
-
-    _ = Port.command(state.port, :erlang.term_to_binary({:broadcast, body}))
+    send_broadcast(props, state)
     {:noreply, state}
   end
 
   @impl GenServer
   def handle_info({port, {:data, message}}, %{port: port} = state) do
+    report = :erlang.binary_to_term(message)
+    maybe_forward_drm(report, state)
+
     new_state =
-      case :erlang.binary_to_term(message) do
+      case report do
         {:add, path, kvmap} ->
           PropertyTable.put(NervesUEvent, path, kvmap)
           state
@@ -148,4 +148,32 @@ defmodule NervesUEvent.UEvent do
   end
 
   def handle_info(_, state), do: {:noreply, state}
+
+  # Compositors like Weston use libudev to find out when a display is connected
+  # or disconnected. This can't be done with a PropertyTable subscription since
+  # the kernel sends the same "change" uevent each time and PropertyTable only
+  # notifies when a value is different.
+  defp maybe_forward_drm(
+         {action, path, %{"subsystem" => "drm"} = kvmap},
+         %{forward_drm?: true} = state
+       )
+       when action in [:add, :change, :remove] do
+    kvmap
+    |> Map.new(fn {k, v} -> {String.upcase(k), v} end)
+    |> Map.put("ACTION", Atom.to_string(action))
+    |> Map.put("DEVPATH", "/" <> Enum.join(path, "/"))
+    |> send_broadcast(state)
+  end
+
+  defp maybe_forward_drm(_report, _state), do: :ok
+
+  defp send_broadcast(props, state) do
+    body =
+      props
+      |> Enum.flat_map(fn {k, v} -> [k, ?=, v, 0] end)
+      |> IO.iodata_to_binary()
+
+    _ = Port.command(state.port, :erlang.term_to_binary({:broadcast, body}))
+    :ok
+  end
 end

@@ -20,6 +20,7 @@ similar to what udev's rules files do. Supported features:
 
 * Load kernel modules on demand
 * Categorize input devices for programs using libinput
+* Notify programs using libudev when displays are connected or disconnected
 * Support a PropertyTable-style interface detecting device insertions and
   removals in Elixir
 
@@ -45,7 +46,8 @@ application config. The following options are available:
 * `:manage_udev` - set this to `true` or `false` to force NervesUEvent to
   manage the `/run/udev` directory. If unset, NervesUEvent manages it if
   udevd isn't running. Currently, NervesUEvent only maintains input device
-  status for libinput.
+  status for libinput. This setting also controls whether `drm` events are
+  forwarded to programs using libudev.
 * `:input_rules` - a list of `{match, actions}` tuples applied to each input
   device. `match` is a map of `field => value` pairs with string keys,
   compared as a subset against the inputN uevent (e.g. `"name"`, `"phys"`,
